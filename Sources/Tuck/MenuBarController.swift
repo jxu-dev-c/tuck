@@ -15,6 +15,7 @@ final class MenuBarController {
 
     private let arrow: NSStatusItem
     private let divider: NSStatusItem
+    private let dividerHeight: NSLayoutConstraint?
     private var rehideTimer: Timer?
     /// While > 0 (e.g. Settings is open) the section stays expanded and auto-rehide is suspended.
     private var holdCount = 0
@@ -43,6 +44,11 @@ final class MenuBarController {
         arrow = bar.statusItem(withLength: NSStatusItem.variableLength)
         arrow.autosaveName = Self.arrowName
 
+        // Only the status item's width is needed to displace icons. Hiding its parent
+        // still lets AppKit allocate full-width button surfaces on redraw.
+        dividerHeight = divider.button?.heightAnchor.constraint(equalToConstant: bar.thickness)
+        dividerHeight?.priority = .init(999)
+        dividerHeight?.isActive = true
         if let button = divider.button {
             button.image = Self.dividerImage
             button.appearsDisabled = true
@@ -96,8 +102,8 @@ final class MenuBarController {
     func expand(autoRehide: Bool) {
         if isCollapsed {
             divider.length = NSStatusItem.variableLength
-            divider.button?.superview?.isHidden = false
-            divider.button?.image = Self.dividerImage
+            dividerHeight?.constant = NSStatusBar.system.thickness
+            divider.button?.isHidden = false
             isCollapsed = false
             updateArrowImage()
         }
@@ -116,8 +122,8 @@ final class MenuBarController {
             return
         }
         removeOutsideClickMonitor()
-        divider.button?.image = nil
-        divider.button?.superview?.isHidden = true
+        divider.button?.isHidden = true
+        dividerHeight?.constant = 0
         divider.length = Self.collapsedLength
         isCollapsed = true
         Settings.isCollapsed = true

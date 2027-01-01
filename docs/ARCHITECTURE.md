@@ -24,8 +24,8 @@ Tuck is a single Swift package with one executable target and no dependencies. I
            divider  arrow
 ```
 
-- **Collapse:** set `divider.length` to twice the widest connected display's width, bounded to 500–10,000 points (10,000 if no display is available). macOS lays status items out from the right, so the wide divider pushes everything to its left off the screen.
-- **Expand:** set `divider.length = NSStatusItem.variableLength`.
+- **Collapse:** hide the divider button and constrain its height to zero before widening the status item. Set `divider.length` to twice the widest connected display's width, bounded to 500–10,000 points (10,000 if no display is available). macOS lays status items out from the right, so the wide divider pushes everything to its left off the screen. The status item still reserves space, but the button has no surface area to draw.
+- **Expand:** set `divider.length = NSStatusItem.variableLength`, restore the button to the system status bar thickness and show it. Simply removing the zero-height constraint can leave the button at the image's intrinsic height.
 
 A screen-parameters notification updates the length while collapsed, only when the calculated value changes. The two status items are created once, never recreated on refresh.
 

@@ -27,6 +27,53 @@ final class ProfileDelegate: NSObject, NSApplicationDelegate {
         try? await Task.sleep(for: .seconds(seconds))
     }
 
+    private var dividerButton: NSStatusBarButton? {
+        NSApp.windows.compactMap(\.contentView).flatMap { descendants($0) }
+            .compactMap { $0 as? NSStatusBarButton }
+            .first { $0.accessibilityLabel() == "Tuck divider" }
+    }
+
+    // A short footprint sample can miss surfaces retained after later redraws.
+    // Check the drawable separately from the space reserved in the menu bar.
+    func checkDivider(collapsed: Bool) {
+        guard let button = dividerButton, let window = button.window else {
+            check(false, "Missing divider button")
+            return
+        }
+        window.layoutIfNeeded()
+        let size = button.bounds.size
+        if collapsed {
+            check(window.frame.width >= 500, "Collapsed divider lost its spacer")
+            check(size.height == 0 && (button.layer?.bounds.height ?? 0) == 0,
+                  "Collapsed divider still has a drawable area: \(size)")
+        } else {
+            check(window.frame.width < 500 && size.width > 0 && size.height == NSStatusBar.system.thickness
+                && !button.isHiddenOrHasHiddenAncestor && button.image != nil, "Divider failed to recover: \(size)")
+        }
+    }
+
+    func exerciseCollapsedRedraws() async {
+        guard let button = dividerButton, let window = button.window else {
+            check(false, "Missing divider during redraw")
+            return
+        }
+        let appearance = window.appearance
+        defer {
+            button.highlight(false)
+            window.appearance = appearance
+        }
+        for i in 0..<20 {
+            let dark = i.isMultiple(of: 2)
+            window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+            button.highlight(dark)
+            button.needsDisplay = true
+            window.display()
+            await pause(0.05)
+        }
+        snapshot("collapsed redraws")
+        checkDivider(collapsed: true)
+    }
+
     func snapshot(_ stage: String) {
         print("\nSTAGE: \(stage), divider=\(menu.dividerFrame?.width ?? -1), screens=\(NSScreen.screens.map { $0.frame.width }), AX=\(Permissions.hasAccessibility)")
         for (tool, args) in [("/usr/bin/footprint", [String(getpid())]),
@@ -57,21 +104,29 @@ final class ProfileDelegate: NSObject, NSApplicationDelegate {
 
     func run() async {
         await pause(1)
+        checkDivider(collapsed: false)
         menu.collapse()
         await pause(1)
         snapshot("launch")
+        await exerciseCollapsedRedraws()
         if !Permissions.hasAccessibility { print("NOTICE: Accessibility unavailable; scans and moves are not exercised") }
         let toggleCycles = ProcessInfo.processInfo.environment["TUCK_PROFILE_QUICK"] == "1" ? 1 : 100
         for cycle in 1...toggleCycles {
             menu.expand(autoRehide: false)
             await pause(0.1)
+            checkDivider(collapsed: false)
             menu.collapse()
             await pause(0.1)
             check(menu.isCollapsed, "Collapse failed")
+            checkDivider(collapsed: true)
             if cycle == 50 || cycle == 100 {
                 await pause(1)
                 snapshot("toggle \(cycle)")
             }
+        }
+        if ProcessInfo.processInfo.environment["TUCK_PROFILE_DIVIDER_ONLY"] == "1" {
+            finish("\(toggleCycles) toggles")
+            return
         }
         for cycle in 1...30 {
             var controller: SettingsWindowController? = SettingsWindowController(menuBar: menu, onClose: {})
@@ -90,6 +145,7 @@ final class ProfileDelegate: NSObject, NSApplicationDelegate {
                 check(weakController == nil, "Closed Settings controller retained")
             }
             check(menu.isCollapsed, "Settings hold leaked")
+            checkDivider(collapsed: true)
             if cycle == 15 || cycle == 30 { snapshot("settings \(cycle)") }
         }
         if CommandLine.arguments.contains("--cancellation") {
@@ -115,9 +171,14 @@ final class ProfileDelegate: NSObject, NSApplicationDelegate {
         snapshot("settled")
         await pause(10)
         snapshot("idle 10 seconds")
+        checkDivider(collapsed: true)
+        finish("\(toggleCycles) toggles, 30 Settings open/refresh/close cycles")
+    }
+
+    func finish(_ summary: String) {
         if !originalCollapsed { menu.expand(autoRehide: false) }
         Settings.isCollapsed = originalCollapsed
-        print("PASS: \(toggleCycles) toggles, 30 Settings open/refresh/close cycles")
+        print("PASS: \(summary)")
         fflush(stdout)
         NSApp.terminate(nil)
     }
